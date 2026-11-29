@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepfake Image Checker</title>
+<style>
+  :root { --bg:#f4f5f8; --card:#fff; --text:#1c2230; --muted:#6b7280; --accent:#3b6cf6; --accent-2:#2a52c7;
+          --ok:#1f9d55; --bad:#d64545; --warn:#b7791f; --line:#e3e6ee; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#0f1218; --card:#181d27; --text:#e6e9ef; --muted:#98a2b3; --accent:#6b8cff; --accent-2:#8aa3ff; --line:#262d3b; }
+  }
+  :root[data-theme="dark"] { --bg:#0f1218; --card:#181d27; --text:#e6e9ef; --muted:#98a2b3; --accent:#6b8cff; --accent-2:#8aa3ff; --line:#262d3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { padding:20px 16px 8px; max-width:880px; margin:0 auto; }
+  h1 { margin:0; font-size:1.5rem; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:.95rem; }
+  main { max-width:880px; margin:0 auto; padding:12px 16px 40px; }
+  .banner { padding:10px 14px; border-radius:10px; font-size:.9rem; margin:12px 0; display:none; }
+  .banner.warn { display:block; background:rgba(183,121,31,.12); color:var(--warn); }
+  .banner.ok { display:block; background:rgba(31,157,85,.12); color:var(--ok); }
+  nav.tabs { display:flex; gap:6px; border-bottom:1px solid var(--line); margin-top:8px; flex-wrap:wrap; }
+  nav.tabs button { background:none; border:0; padding:10px 14px; color:var(--muted); cursor:pointer; font-size:.95rem; border-bottom:2px solid transparent; }
+  nav.tabs button.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  section.panel { display:none; background:var(--card); border-radius:14px; padding:20px; margin-top:16px; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+  section.panel.active { display:block; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:20px; }
+  @media (max-width:700px) { .grid { grid-template-columns:1fr; } }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:22px; text-align:center; cursor:pointer; color:var(--muted); transition: all .15s; }
+  .drop.hover, .drop:hover { border-color:var(--accent); color:var(--text); }
+  .drop input { display:none; }
+  #preview { display:none; width:100%; max-height:300px; object-fit:contain; border-radius:10px; margin-top:12px; }
+  button.primary { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 18px; font-size:1rem; cursor:pointer; margin-top:12px; }
+  button.primary:hover { background:var(--accent-2); }
+  button.primary:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:none; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:7px 12px; cursor:pointer; }
+  .verdict { font-size:1.25rem; font-weight:700; margin:0 0 6px; }
+  .verdict.fake { color:var(--bad); } .verdict.real { color:var(--ok); } .verdict.unsure { color:var(--warn); }
+  .bar { height:14px; background:var(--line); border-radius:8px; overflow:hidden; margin:10px 0 4px; }
+  .bar > div { height:100%; width:0; background:linear-gradient(90deg,var(--ok),var(--warn),var(--bad)); transition: width .4s; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .slider-row { display:flex; align-items:center; gap:12px; margin-top:6px; flex-wrap:wrap; }
+  input[type=range] { flex:1; min-width:160px; }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:12px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.8rem; }
+  .pill.fake { background:rgba(214,69,69,.14); color:var(--bad); }
+  .pill.real { background:rgba(31,157,85,.14); color:var(--ok); }
+  .pill.unsure { background:rgba(183,121,31,.14); color:var(--warn); }
+  .feedback { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .feedback .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .note { margin-top:16px; font-size:.85rem; color:var(--muted); line-height:1.5; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔍 Deepfake Image Checker</h1>
+  <p>Upload a face photo to estimate whether it is real or AI-generated. Results are estimates, not proof.</p>
+  <div id="banner" class="banner warn">Checking the server…</div>
+</header>
+
+<main>
+  <nav class="tabs">
+    <button data-tab="single" class="active">Single image</button>
+    <button data-tab="batch">Batch</button>
+    <button data-tab="history">History</button>
+    <button data-tab="about">About</button>
+  </nav>
+
+  <!-- SINGLE -->
+  <section id="single" class="panel active">
+    <div class="grid">
+      <div>
+        <label class="drop" id="drop">
+          <div><strong>Drop an image here</strong> or click to choose</div>
+          <div class="muted" style="margin-top:6px">JPG, PNG, or WebP · up to 10 MB</div>
+          <input type="file" id="file" accept="image/*">
+        </label>
+        <img id="preview" alt="preview">
+        <button class="primary" id="checkBtn" disabled>Check image</button>
+
+        <div style="margin-top:18px">
+          <div class="muted">Decision threshold: <strong id="thrVal">0.50</strong>
+            (higher = fewer "fake" calls)</div>
+          <div class="slider-row">
+            <input type="range" id="thr" min="0.05" max="0.95" step="0.01" value="0.5">
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div id="empty" class="muted">Your result will appear here.</div>
+        <div id="result" class="hidden">
+          <p class="verdict" id="verdict"></p>
+          <div class="muted">Chance AI-generated (model estimate)</div>
+          <div class="bar"><div id="bar"></div></div>
+          <div class="muted" id="pct"></div>
+          <div class="muted" id="bandNote" style="margin-top:6px"></div>
+
+          <div class="feedback">
+            <div class="muted">Was this right? Tell us what the image really is:</div>
+            <div class="row">
+              <button class="ghost" data-actual="Real">It's real</button>
+              <button class="ghost" data-actual="Fake">It's AI-generated</button>
+              <span class="muted" id="fbMsg"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BATCH -->
+  <section id="batch" class="panel">
+    <p class="muted" style="margin-top:0">Choose several images. Each one is checked with the current threshold.</p>
+    <label class="drop" id="dropBatch">
+      <div><strong>Drop several images here</strong> or click to choose</div>
+      <input type="file" id="fileBatch" accept="image/*" multiple>
+    </label>
+    <button class="primary" id="batchBtn" disabled>Check all</button>
+    <div id="batchStatus" class="muted" style="margin-top:10px"></div>
+    <table id="batchTable" class="hidden">
+      <thead><tr><th>File</th><th>Verdict</th><th>AI %</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="history" class="panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap">
+      <span class="muted">Your last 20 single-image checks.</span>
+      <button class="ghost" id="clearHist">Clear history</button>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Verdict</th><th>AI %</th></tr></thead>
+      <tbody id="histBody"><tr><td colspan="3" class="muted">No checks yet.</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- ABOUT -->
+  <section id="about" class="panel">
+    <h3 style="margin-top:0">How it works</h3>
+    <p class="muted">An EfficientNetB3 network (pretrained on ImageNet) is fine-tuned on a dataset of real and
+      AI-generated faces. It outputs a probability for each class.</p>
+    <h3>Limits</h3>
+    <p class="muted">It was trained on faces from one dataset. Expect weaker results on other generators,
+      non-face images, screenshots, or heavily compressed photos. A confident wrong answer is possible.
+      Don't use this alone to accuse anyone.</p>
+    <h3>Credits</h3>
+    <p class="muted">Based on lazycustard's Deepfake-Image-Detection-System (GPL-3.0). This version adds the
+      batch and history views, the threshold, feedback saving, and an RGB/BGR fix.</p>
+  </section>
+
+  <p class="note">Tip: the threshold is applied to the saved score, so you can move the slider after a check
+    to see how the verdict changes, without checking again.</p>
+</main>
+
+<script>
+const API = "";  // same server as this page
+const $ = (id) => document.getElementById(id);
+let modelReady = false;
+let lastResult = null;           // { p_fake, verdict-ready data }
+let history = [];
+
+// ---------- helpers ----------
+function bandFor(p, thr) {
+  if (Math.abs(p - thr) <= 0.15) return "unsure";
+  return p > thr ? "fake" : "real";
+}
+function labelFor(kind) {
+  return { fake: "Likely fake (AI-generated)", real: "Likely real", unsure: "Uncertain" }[kind];
+}
+function pct(p) { return (p * 100).toFixed(1) + "%"; }
+function thr() { return parseFloat($("thr").value); }
+
+function setBanner(text, kind) {
+  const b = $("banner");
+  b.textContent = text;
+  b.className = "banner " + kind;
+}
+
+// ---------- server status ----------
+async function checkStatus() {
+  try {
+    const r = await fetch(API + "/status");
+    const s = await r.json();
+    modelReady = s.model_loaded;
+    if (modelReady) setBanner("Model loaded and ready.", "ok");
+    else setBanner("No trained model yet: " + s.message, "warn");
+  } catch (e) {
+    modelReady = false;
+    setBanner("Can't reach the server. Start it with 'python web.py' and reload this page.", "warn");
+  }
+  $("checkBtn").disabled = !modelReady || !$("file").files.length;
+  $("batchBtn").disabled = !modelReady || !$("fileBatch").files.length;
+}
+
+// ---------- tabs ----------
+document.querySelectorAll("nav.tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabs button").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("section.panel").forEach((p) => p.classList.toggle("active", p.id === btn.dataset.tab));
+  });
+});
+
+// ---------- single image ----------
+function showPreview(file) {
+  const img = $("preview");
+  img.src = URL.createObjectURL(file);
+  img.style.display = "block";
+}
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  if (f) showPreview(f);
+  $("checkBtn").disabled = !modelReady || !f;
+});
+["dragenter", "dragover"].forEach((ev) => $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.add("hover"); }));
+["dragleave", "drop"].forEach((ev) => $("drop").addEventListener(ev, (e) => { e.preventDefault(); $("drop").classList.remove("hover"); }));
+$("drop").addEventListener("drop", (e) => {
+  const f = e.dataTransfer.files[0];
+  if (f) { const dt = new DataTransfer(); dt.items.add(f); $("file").files = dt.files; $("file").dispatchEvent(new Event("change")); }
+});
+
+$("thr").addEventListener("input", () => {
+  $("thrVal").textContent = thr().toFixed(2);
+  if (lastResult) renderResult(lastResult.p_fake);  // re-judge without re-running the model
+});
+
+function renderResult(p) {
+  const t = thr();
+  const kind = bandFor(p, t);
+  const v = $("verdict");
+  v.textContent = labelFor(kind);
+  v.className = "verdict " + (kind === "fake" ? "fake" : kind === "real" ? "real" : "unsure");
+  $("bar").style.width = (p * 100).toFixed(1) + "%";
+  $("pct").textContent = `${pct(p)} AI-generated · threshold ${t.toFixed(2)}`;
+  $("bandNote").textContent = "Scores within ±0.15 of the threshold are shown as Uncertain.";
+  $("empty").classList.add("hidden");
+  $("result").classList.remove("hidden");
+  $("fbMsg").textContent = "";
+}
+
+$("checkBtn").addEventListener("click", async () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  const btn = $("checkBtn");
+  btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const form = new FormData();
+    form.append("file", f);
+    form.append("threshold", thr());
+    const r = await fetch(API + "/api/check", { method: "POST", body: form });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Request failed");
+    lastResult = { p_fake: data.p_fake };
+    renderResult(data.p_fake);
+    history.unshift({ time: new Date().toLocaleTimeString(), verdict: labelFor(bandFor(data.p_fake, thr())), p: data.p_fake });
+    history = history.slice(0, 20);
+    renderHistory();
+  } catch (e) {
+    $("empty").textContent = "Error: " + e.message;
+    $("empty").classList.remove("hidden");
+    $("result").classList.add("hidden");
+  } finally {
+    btn.textContent = "Check image";
+    btn.disabled = !modelReady;
+  }
+});
+
+// feedback buttons: save what the model said vs. the real answer
+document.querySelectorAll("[data-actual]").forEach((b) => {
+  b.addEventListener("click", async () => {
+    if (!lastResult) return;
+    const form = new FormData();
+    form.append("actual", b.dataset.actual);
+    form.append("verdict", labelFor(bandFor(lastResult.p_fake, thr())));
+    form.append("p_fake", lastResult.p_fake);
+    try {
+      const r = await fetch(API + "/api/feedback", { method: "POST", body: form });
+      const d = await r.json();
+      $("fbMsg").textContent = d.message || "Saved.";
+    } catch (e) {
+      $("fbMsg").textContent = "Could not save feedback.";
+    }
+  });
+});
+
+// ---------- history ----------
+function renderHistory() {
+  const body = $("histBody");
+  if (!history.length) { body.innerHTML = '<tr><td colspan="3" class="muted">No checks yet.</td></tr>'; return; }
+  body.innerHTML = "";
+  for (const h of history) {
+    const cls = h.verdict.startsWith("Likely fake") ? "fake" : h.verdict === "Likely real" ? "real" : "unsure";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td></td><td><span class="pill ${cls}"></span></td><td></td>`;
+    tr.children[0].textContent = h.time;
+    tr.querySelector(".pill").textContent = h.verdict;
+    tr.children[2].textContent = pct(h.p);
+    body.appendChild(tr);
+  }
+}
+$("clearHist").addEventListener("click", () => { history = []; renderHistory(); });
+
+// ---------- batch ----------
+$("fileBatch").addEventListener("change", () => {
+  $("batchBtn").disabled = !modelReady || !$("fileBatch").files.length;
+});
+["dragenter", "dragover"].forEach((ev) => $("dropBatch").addEventListener(ev, (e) => { e.preventDefault(); $("dropBatch").classList.add("hover"); }));
+["dragleave", "drop"].forEach((ev) => $("dropBatch").addEventListener(ev, (e) => { e.preventDefault(); $("dropBatch").classList.remove("hover"); }));
+$("dropBatch").addEventListener("drop", (e) => {
+  const dt = new DataTransfer();
+  for (const f of e.dataTransfer.files) dt.items.add(f);
+  $("fileBatch").files = dt.files;
+  $("fileBatch").dispatchEvent(new Event("change"));
+});
+
+$("batchBtn").addEventListener("click", async () => {
+  const files = [...$("fileBatch").files];
+  const body = $("batchTable").querySelector("tbody");
+  body.innerHTML = "";
+  $("batchTable").classList.remove("hidden");
+  const btn = $("batchBtn");
+  btn.disabled = true;
+  let done = 0;
+  for (const f of files) {
+    $("batchStatus").textContent = `Checking ${++done} of ${files.length}…`;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td></td><td></td><td></td>`;
+    tr.children[0].textContent = f.name;
+    body.appendChild(tr);
+    try {
+      const form = new FormData();
+      form.append("file", f);
+      form.append("threshold", thr());
+      const r = await fetch(API + "/api/check", { method: "POST", body: form });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      const kind = bandFor(d.p_fake, thr());
+      tr.children[1].innerHTML = `<span class="pill ${kind}"></span>`;
+      tr.children[1].querySelector(".pill").textContent = labelFor(kind);
+      tr.children[2].textContent = pct(d.p_fake);
+    } catch (e) {
+      tr.children[1].textContent = "Error: " + (e.message || "not a readable image");
+    }
+  }
+  $("batchStatus").textContent = `Done. ${files.length} image(s) checked.`;
+  btn.disabled = !modelReady;
+});
+
+// ---------- start ----------
+checkStatus();
+renderHistory();
+</script>
+</body>
+</html>

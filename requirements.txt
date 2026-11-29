@@ -1,0 +1,6 @@
+gradio>=4
+numpy
+pillow
+opencv-python-headless
+tensorflow
+scikit-learn
