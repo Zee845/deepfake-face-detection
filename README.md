@@ -43,8 +43,8 @@ This repository includes pre-trained weights (`deepfake_cnn.h5`, `deepfake_cnn_b
 
 ```bash
 git lfs install
-git clone https://github.com/Zee845/deepfake-face-detector.git
-cd deepfake-face-detector
+git clone https://github.com/Zee845/deepfake-face-detection.git
+cd deepfake-face-detection
 pip install -r requirements.txt
 python web.py
 ```
